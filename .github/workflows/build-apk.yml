@@ -1,0 +1,51 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Ekstrak ZIP"]
+    types: [completed]
+permissions:
+  contents: write
+jobs:
+  apk:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Siapkan web
+        run: |
+          mkdir www
+          cp index.html manifest.json sw.js icon-192.png icon-512.png www/
+          sed -i "s/const BUILD='0'/const BUILD='${{ github.run_number }}'/" www/index.html
+      - name: Proyek Android
+        run: |
+          npm install
+          npx cap add android
+          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+          R=android/app/src/main/res
+          rm -f $R/mipmap-anydpi-v26/ic_launcher*.xml
+          for s in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do d=${s%%:*}; z=${s##*:}; for n in ic_launcher ic_launcher_round; do convert icon-512.png -resize ${z}x${z} $R/mipmap-$d/$n.png; done; done
+          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/;s/versionName \"1.0\"/versionName \"1.${{ github.run_number }}\"/" android/app/build.gradle
+          grep -q "versionCode ${{ github.run_number }}" android/app/build.gradle
+          sed -i 's#</manifest>#<uses-permission android:name="android.permission.RECORD_AUDIO" /><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" /></manifest>#' android/app/src/main/AndroidManifest.xml
+          npx cap sync android
+      - name: Build
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+      - name: Tanda tangan
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/zipalign -p -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+          $BT/apksigner sign --ks kirana-release.p12 --ks-type PKCS12 --ks-pass pass:kirana2026 --ks-key-alias kirana --key-pass pass:kirana2026 --out KIRANA-PINTAR.apk aligned.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: KIRANA PINTAR v${{ github.run_number }}
+          files: KIRANA-PINTAR.apk
