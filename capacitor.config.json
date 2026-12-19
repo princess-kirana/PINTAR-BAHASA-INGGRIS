@@ -1,0 +1,6 @@
+{
+  "appId": "com.kiranacantik.pintarbahasainggris",
+  "appName": "KIRANA PINTAR",
+  "webDir": "www",
+  "server": { "androidScheme": "https" }
+}
